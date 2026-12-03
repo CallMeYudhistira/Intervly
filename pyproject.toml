@@ -1,0 +1,10 @@
+[project]
+name = "intervly"
+version = "1.0.0"
+description = "Aplikasi CLI penyelesai pertidaksamaan linear, harga mutlak, dan pertidaksamaan kompleks"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
