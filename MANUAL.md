@@ -33,60 +33,44 @@ pip install -r requirements.txt
 Isi dependensi utama:
 - `matplotlib>=3.8.0` (untuk visualisasi grafik fungsi dan garis bilangan).
 
-### B. Menjalankan Mode Interaktif (CLI)
+### B. Menjalankan Aplikasi (Mode Interaktif CLI)
 Jalankan perintah berikut di folder proyek:
 
 ```powershell
 python main.py
 ```
 
-Setelah prompt `intervly>` muncul, ketik langsung soal pertidaksamaan (misalnya `2x-7 > 3` atau `|x + 3| <= 5`), lalu tekan **Enter**. Jendela grafik dan garis bilangan Matplotlib akan terbuka (tutup jendela grafik untuk kembali ke prompt).
+Setelah prompt `intervly>` muncul:
+1. Ketik langsung soal pertidaksamaan (misalnya `2x-7 > 3` atau `|x + 3| <= 5`), lalu tekan **Enter**.
+2. Aplikasi akan mencetak langkah penyelesaian dan Himpunan Penyelesaian (HP) di terminal, kemudian **otomatis membuka jendela grafik dan garis bilangan Matplotlib**.
+3. Tutup jendela grafik Matplotlib untuk kembali ke prompt `intervly>` dan memasukkan soal berikutnya.
 
-**Daftar Perintah di Mode Interaktif:**
+**Perintah yang Tersedia:**
 | Perintah | Fungsi |
 | :--- | :--- |
-| `<soal pertidaksamaan>` | Menyelesaikan soal dan menampilkan HP, langkah, serta grafik/garis bilangan. |
-| `contoh` | Menampilkan daftar contoh soal bawaan beserta HP harapannya. |
-| `uji` | Menjalankan pengujian otomatis terhadap kasus uji wajib spesifikasi. |
-| `grafik off` / `grafik on` | Mematikan atau mengaktifkan kemunculan jendela grafik Matplotlib otomatis. |
-| `simpan <nama_file.png>` | Menyimpan grafik dan garis bilangan dari soal terakhir ke file gambar PNG. |
-| `keluar` | Keluar dari aplikasi. |
-
-### C. Menjalankan Langsung dari Terminal (Argumen CLI)
-```powershell
-# Menyelesaikan satu soal beserta tampilan grafik Matplotlib
-python main.py "| x + 4 | < 7"
-
-# Menyelesaikan soal tanpa membuka jendela grafik (hanya teks & garis bilangan CLI)
-python main.py "2x-7 > 3" --no-plot
-
-# Menyelesaikan soal dan langsung menyimpan grafik + garis bilangan ke file PNG
-python main.py "| x - 1 | > 3" --no-plot --save hasil_grafik.png
-
-# Menjalankan uji otomatis kasus uji wajib spesifikasi
-python main.py --uji
-```
+| `<soal pertidaksamaan>` | Menyelesaikan soal, menampilkan langkah & HP, serta otomatis menampilkan grafik dan garis bilangan. |
+| `keluar` *(atau `exit`, `quit`, `q`)* | Keluar dari aplikasi. |
 
 ---
 
 ## 3. Daftar Fitur Aplikasi
 
-1. **Input Pertidaksamaan Fleksibel & Validasi Ketat (`parse_inequality`)**
+1. **Input Pertidaksamaan & Validasi Bentuk (`baca_pertidaksamaan`, `baca_linear`)**
    - Mendukung pertidaksamaan linear dengan tanda `<`, `<=` (`≤`), `>`, `>=` (`≥`), termasuk variabel di kedua ruas (misalnya `3x < 4-x`).
    - Mendukung pertidaksamaan harga mutlak `|ax + b| (tanda) c` (termasuk spasi di dalam tanda mutlak seperti `| x + 4 | < 7` atau posisi terbalik seperti `5 > |x - 1|`).
-   - Menolak masukan kuadrat/pangkat, akar, pecahan, maupun tanda persamaan `=` dengan pesan penolakan yang informatif.
-2. **Langkah Penyelesaian Runtut (`solve_linear`, `solve_problem`)**
+   - Menolak masukan kuadrat/pangkat, akar, pecahan, tanda kurung, maupun tanda persamaan `=` dengan pesan penolakan yang jelas.
+2. **Langkah Penyelesaian Runtut (`selesaikan_linear`, `selesaikan_soal`)**
    - Menampilkan tahapan pemindahan konstanta dan pembagian koefisien langkah demi langkah.
    - Secara otomatis **membalik arah tanda pertidaksamaan** apabila kedua ruas dibagi bilangan negatif, disertai keterangan eksplisit.
    - Khusus pertidaksamaan harga mutlak, wajib menampilkan **pemecahan dua kasus**: $+(ax + b)$ dan $-(ax + b)$, lalu menggabungkannya dengan **irisan ($\cap$)** untuk tanda $<, \le$ atau **gabungan ($\cup$)** untuk tanda $>, \ge$.
 3. **Penanganan Kasus Khusus (Edge Cases)**
    - Menangani **himpunan kosong ($\emptyset$)**, misalnya `|x + 1| < -2` atau pertidaksamaan konstan salah seperti `0x + 1 > 5`.
    - Menangani **seluruh bilangan real ($\mathbb{R}$ / $(-\infty, \infty)$)**, misalnya `|x + 1| >= -2` atau pertidaksamaan konstan benar seperti `0x + 5 > 2`.
-   - Menangani titik tunggal $\{a\}$ (misalnya `|x - 2| <= 0`) serta garis bilangan berlubang (misalnya `|x - 2| > 0`).
-4. **Tiga Bentuk Visualisasi & Notasi Hasil (`fmt_hp`, `ascii_line`, `build_figure`)**
+   - Menangani titik tunggal $\{a\}$ (misalnya `|x - 2| <= 0`) serta interval berlubang (misalnya `|x - 2| > 0`).
+4. **Tiga Bentuk Visualisasi & Notasi Hasil (`format_hp`, `buat_visualisasi`)**
    - **Himpunan Penyelesaian (HP):** notasi interval eksak (`(5, ∞)`, `[-8, 2]`, `(-∞, -2) ∪ (4, ∞)`, `∅`, `(-∞, ∞)  (ℝ)`).
-   - **Grafik Fungsi (Matplotlib):** menggambar kurva $y = ax + b$ / $y = |ax + b|$ dan garis $y = c$, menandai bagian sumbu-$x$ yang memenuhi pertidaksamaan dengan warna hijau dan titik batas.
-   - **Garis Bilangan (Matplotlib + Ringkasan Teks CLI):** memakai **bulatan penuh** (`●`) untuk $\le$ dan $\ge$, **bulatan kosong** (`○`, isian putih `facecolor='white'`) untuk $<$ dan $>$, serta daerah penyelesaian **diarsir** (`///`).
+   - **Grafik Fungsi (Matplotlib):** menggambar kurva $y = ax + b$ atau $y = |ax + b|$ bersama garis $y = c$, dengan bagian sumbu-$x$ yang memenuhi pertidaksamaan ditandai secara jelas (otomatis tampil setiap soal diselesaikan).
+   - **Garis Bilangan (Matplotlib):** memakai **bulatan penuh** untuk $\le$ dan $\ge$, **bulatan kosong** (isian putih `facecolor='white'` dengan `edgecolor` berwarna) untuk $<$ dan $>$, serta daerah penyelesaian **diarsir** (`///`).
 
 ---
 
@@ -150,9 +134,9 @@ python main.py --uji
    - Gabung dengan gabungan: $(-\infty, -2) \cup (4, \infty)$.
    - **HP:** $(-\infty, -2) \cup (4, \infty)$.
 
-### B. Verifikasi Kasus Uji Wajib Spesifikasi (`python main.py --uji`)
+### B. Verifikasi Kasus Uji Wajib Spesifikasi (`specification.md`)
 
-Selain 5 soal utama di atas, aplikasi juga lolos seluruh kasus uji wajib dan kasus khusus dari `specification.md`:
+Selain 5 soal utama di atas, aplikasi juga diuji langsung pada prompt `intervly>` untuk seluruh kasus uji wajib dan kasus khusus dari `specification.md`:
 
 | No | Input Soal | Hasil Manual (HP) | Hasil Aplikasi (HP) | Keterangan | Status |
 | :---: | :--- | :--- | :--- | :--- | :---: |
@@ -171,8 +155,8 @@ Dalam penyusunan aplikasi dan dokumentasi ini, kelompok kami menggunakan perangk
 
 - **Nama Perangkat AI:** Antigravity (model **Gemini 4 Hydrogen**)
 - **Tujuan Penggunaan:**
-  1. Membantu merancang struktur dan penulisan kode Python satu file (`main.py`), termasuk parser input linear/harga mutlak serta logika operasi interval eksak (`Fraction`).
+  1. Membantu merancang dan menyederhanakan kode Python satu file (`main.py`), termasuk parser input linear/harga mutlak serta logika operasi interval eksak (`Fraction`).
   2. Membantu membangun visualisasi grafik fungsi dan garis bilangan menggunakan pustaka `matplotlib` (bulatan penuh, bulatan kosong `facecolor='white'`, dan arsiran daerah penyelesaian).
-  3. Membantu menyusun dokumen penjelasan kode (`explanation.md`) serta dokumen manual aplikasi (`MANUAL.md`) beserta verifikasi silang perhitungan manual dengan keluaran aplikasi.
+  3. Membantu menyusun serta memperbarui dokumen manual aplikasi (`MANUAL.md`) beserta verifikasi silang perhitungan manual dengan keluaran aplikasi.
 
 Seluruh anggota kelompok telah memeriksa, memahami alur logika kode serta konsep matematikanya, melakukan pengujian ulang secara mandiri, dan **bertanggung jawab penuh** atas ketepatan konsep matematika, kebenaran hasil perhitungan, serta fungsionalitas aplikasi yang dikumpulkan.
