@@ -1,14 +1,13 @@
 """
-Intervly (Versi Sederhana) — Penyelesai Pertidaksamaan Linear & Harga Mutlak.
+Intervly — Aplikasi CLI Penyelesaian Pertidaksamaan Linear dan Harga Mutlak.
 
-Mendukung bentuk linear: ax + b (<, <=, >, >=) c
-dan harga mutlak      : |ax + b| (<, <=, >, >=) c
-(Tanpa input kuadrat/pangkat, akar, maupun pecahan.)
+Mendukung bentuk:
+- Pertidaksamaan linear       : ax + b (<, <=, >, >=) c
+- Pertidaksamaan harga mutlak : |ax + b| (<, <=, >, >=) c
 """
 
 from __future__ import annotations
 
-import argparse
 from dataclasses import dataclass
 from fractions import Fraction
 import re
@@ -20,375 +19,355 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-# Interval: (lo, lo_inc, hi, hi_inc); None pada lo = -∞, None pada hi = +∞.
-Interval = tuple[Optional[Fraction], bool, Optional[Fraction], bool]
-SolutionSet = list[Interval]
+# Rentang interval: (batas_bawah, bawah_termasuk, batas_atas, atas_termasuk).
+# Nilai None menandakan tak hingga (-∞ atau +∞).
+Rentang = tuple[Optional[Fraction], bool, Optional[Fraction], bool]
+Himpunan = list[Rentang]
 
-OP_SYM = {"<": "<", "<=": "≤", ">": ">", ">=": "≥"}
-OP_FLIP = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
-EMPTY: SolutionSet = []
-REALS: SolutionSet = [(None, False, None, False)]
-
-MANDATORY_TESTS = [
-    ("3x - 2 >= 4", "[2, ∞)"),
-    ("|x - 2| < 3", "(-1, 5)"),
-    ("|2x + 1| >= 5", "(-∞, -3] ∪ [2, ∞)"),
-    ("|x + 1| < -2", "∅"),
-    ("|x + 1| >= -2", "(-∞, ∞)  (ℝ)"),
-    ("-2x + 4 > 0", "(-∞, 2)"),
-]
+SIMBOL_OP = {"<": "<", "<=": "≤", ">": ">", ">=": "≥"}
+BALIK_OP = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
+KOSONG: Himpunan = []
+REAL: Himpunan = [(None, False, None, False)]
 
 
 @dataclass(frozen=True)
-class Problem:
-    kind: str  # "linear" atau "abs"
+class DataSoal:
+    jenis: str  # "linear" atau "mutlak"
     a: Fraction
     b: Fraction
     op: str
     c: Fraction
-    raw: str
-    rhs_a: Fraction = Fraction(0)
+    teks_asli: str
+    a_kanan: Fraction = Fraction(0)
 
 
-# --- 1. Pemformatan Angka, Himpunan Penyelesaian (HP), & Garis Bilangan Teks ---
+# --- 1. Pemformatan Angka & Himpunan Penyelesaian (HP) ---
 
-def fmt_num(v: Fraction) -> str:
-    return str(v.numerator) if v.denominator == 1 else f"{v.numerator}/{v.denominator}"
+def format_angka(nilai: Fraction) -> str:
+    return str(nilai.numerator) if nilai.denominator == 1 else f"{nilai.numerator}/{nilai.denominator}"
 
 
-def fmt_lin(a: Fraction, b: Fraction) -> str:
+def format_linear(a: Fraction, b: Fraction) -> str:
     if a == 0:
-        return fmt_num(b)
-    ax = "x" if a == 1 else ("-x" if a == -1 else f"{fmt_num(a)}x")
+        return format_angka(b)
+    suku_x = "x" if a == 1 else ("-x" if a == -1 else f"{format_angka(a)}x")
     if b == 0:
-        return ax
-    return f"{ax} + {fmt_num(b)}" if b > 0 else f"{ax} - {fmt_num(-b)}"
+        return suku_x
+    return f"{suku_x} + {format_angka(b)}" if b > 0 else f"{suku_x} - {format_angka(-b)}"
 
 
-def fmt_hp(sol: SolutionSet) -> str:
-    if not sol:
+def format_hp(hp: Himpunan) -> str:
+    if not hp:
         return "∅"
-    if sol == REALS:
+    if hp == REAL:
         return "(-∞, ∞)  (ℝ)"
-    out = []
-    for lo, li, hi, hi_inc in sol:
-        if lo is not None and lo == hi and li and hi_inc:
-            out.append("{" + fmt_num(lo) + "}")
+    bagian = []
+    for lo, lo_inc, hi, hi_inc in hp:
+        if lo is not None and lo == hi and lo_inc and hi_inc:
+            bagian.append("{" + format_angka(lo) + "}")
         else:
-            lb = "[" if (lo is not None and li) else "("
-            rb = "]" if (hi is not None and hi_inc) else ")"
-            out.append(f"{lb}{'-∞' if lo is None else fmt_num(lo)}, {'∞' if hi is None else fmt_num(hi)}{rb}")
-    return " ∪ ".join(out)
+            kiri = "[" if (lo is not None and lo_inc) else "("
+            kanan = "]" if (hi is not None and hi_inc) else ")"
+            bagian.append(
+                f"{kiri}{'-∞' if lo is None else format_angka(lo)}, "
+                f"{'∞' if hi is None else format_angka(hi)}{kanan}"
+            )
+    return " ∪ ".join(bagian)
 
 
-def get_bounds(sol: SolutionSet) -> list[tuple[Fraction, bool]]:
-    pts: dict[Fraction, bool] = {}
-    for lo, li, hi, hi_inc in sol:
+def ambil_titik_batas(hp: Himpunan) -> list[tuple[Fraction, bool]]:
+    titik: dict[Fraction, bool] = {}
+    for lo, lo_inc, hi, hi_inc in hp:
         if lo is not None:
-            pts[lo] = pts.get(lo, False) or li
+            titik[lo] = titik.get(lo, False) or lo_inc
         if hi is not None:
-            pts[hi] = pts.get(hi, False) or hi_inc
-    return sorted(pts.items())
+            titik[hi] = titik.get(hi, False) or hi_inc
+    return sorted(titik.items())
 
 
-def ascii_line(sol: SolutionSet) -> str:
-    if not sol:
-        return "  ◄──────────────────────────────────────►  (∅ / himpunan kosong)"
-    if sol == REALS:
-        return "  ◄══════════════════════════════════════►  (ℝ / seluruh bilangan real)"
-    bounds = get_bounds(sol)
-    w = 42
-    cols = [w // 2] if len(bounds) == 1 else [10, w - 11]
-    chars = ["─"] * w
-    chars[0], chars[-1] = "◄", "►"
+# --- 2. Operasi Himpunan Interval (Gabungan & Irisan) ---
 
-    def contains(x: Fraction) -> bool:
-        return any(
-            (lo is None or (x >= lo if li else x > lo))
-            and (hi is None or (x <= hi if hi_inc else x < hi))
-            for lo, li, hi, hi_inc in sol
-        )
-
-    edges: list[Optional[Fraction]] = [None] + [p for p, _ in bounds] + [None]
-    pos = [1] + cols + [w - 1]
-    for i in range(len(edges) - 1):
-        lv, rv = edges[i], edges[i + 1]
-        sample = (rv - 1) if lv is None else ((lv + 1) if rv is None else (lv + rv) / 2)
-        if contains(sample):
-            for c in range(pos[i] + (1 if i > 0 else 0), pos[i + 1]):
-                chars[c] = "═"
-    for col, (_, inc) in zip(cols, bounds):
-        chars[col] = "●" if inc else "○"
-
-    labels = [" "] * (w + 10)
-    for col, (val, _) in zip(cols, bounds):
-        lbl = fmt_num(val)
-        start = max(0, col - len(lbl) // 2)
-        labels[start : start + len(lbl)] = list(lbl)
-    return f"  {''.join(chars)}\n  {''.join(labels).rstrip()}"
+def _kunci_bawah(lo: Optional[Fraction], inc: bool) -> tuple[float, int]:
+    return (float("-inf") if lo is None else float(lo), 0 if inc else 1)
 
 
-# --- 2. Operasi Interval (Normalisasi, Irisan, Gabungan) ---
-
-def _lo_key(lo: Optional[Fraction], li: bool) -> tuple[float, int]:
-    return (float("-inf") if lo is None else float(lo), 0 if li else 1)
+def _kunci_atas(hi: Optional[Fraction], inc: bool) -> tuple[float, int]:
+    return (float("inf") if hi is None else float(hi), 1 if inc else 0)
 
 
-def _hi_key(hi: Optional[Fraction], hi_inc: bool) -> tuple[float, int]:
-    return (float("inf") if hi is None else float(hi), 1 if hi_inc else 0)
-
-
-def normalize_set(ivs: SolutionSet) -> SolutionSet:
-    if not ivs:
+def rapikan_interval(daftar: Himpunan) -> Himpunan:
+    """Mengurutkan dan menggabungkan interval yang bertumpuk atau bersambungan."""
+    if not daftar:
         return []
-    ordered = sorted(ivs, key=lambda iv: _lo_key(iv[0], iv[1]))
-    merged: SolutionSet = [ordered[0]]
-    for lo, li, hi, hi_inc in ordered[1:]:
-        plo, pli, phi, phi_inc = merged[-1]
-        if phi is None:
+    terurut = sorted(daftar, key=lambda r: _kunci_bawah(r[0], r[1]))
+    hasil: Himpunan = [terurut[0]]
+    for lo, lo_inc, hi, hi_inc in terurut[1:]:
+        p_lo, p_linc, p_hi, p_hinc = hasil[-1]
+        if p_hi is None:
             continue
-        if lo is None or lo < phi or (lo == phi and (li or phi_inc)):
-            if _hi_key(hi, hi_inc) > _hi_key(phi, phi_inc):
-                merged[-1] = (plo, pli, hi, hi_inc)
+        if lo is None or lo < p_hi or (lo == p_hi and (lo_inc or p_hinc)):
+            if _kunci_atas(hi, hi_inc) > _kunci_atas(p_hi, p_hinc):
+                hasil[-1] = (p_lo, p_linc, hi, hi_inc)
         else:
-            merged.append((lo, li, hi, hi_inc))
-    return merged
+            hasil.append((lo, lo_inc, hi, hi_inc))
+    return hasil
 
 
-def intersect_sets(s1: SolutionSet, s2: SolutionSet) -> SolutionSet:
-    res: SolutionSet = []
-    for l1, li1, h1, hi1 in s1:
-        for l2, li2, h2, hi2 in s2:
-            lo, li = (l1, li1) if _lo_key(l1, li1) >= _lo_key(l2, li2) else (l2, li2)
-            hi, hi_inc = (h1, hi1) if _hi_key(h1, hi1) <= _hi_key(h2, hi2) else (h2, hi2)
-            if lo is None or hi is None or lo < hi or (lo == hi and li and hi_inc):
-                res.append((lo, li, hi, hi_inc))
-    return normalize_set(res)
+def irisan_interval(h1: Himpunan, h2: Himpunan) -> Himpunan:
+    """Mencari irisan (∩) dari dua himpunan interval."""
+    hasil: Himpunan = []
+    for l1, li1, r1, ri1 in h1:
+        for l2, li2, r2, ri2 in h2:
+            lo, lo_inc = (l1, li1) if _kunci_bawah(l1, li1) >= _kunci_bawah(l2, li2) else (l2, li2)
+            hi, hi_inc = (r1, ri1) if _kunci_atas(r1, ri1) <= _kunci_atas(r2, ri2) else (r2, ri2)
+            if lo is None or hi is None or lo < hi or (lo == hi and lo_inc and hi_inc):
+                hasil.append((lo, lo_inc, hi, hi_inc))
+    return rapikan_interval(hasil)
 
 
-# --- 3. Parser Input (Tolak Kuadrat/Pangkat, Akar, & Pecahan) ---
+# --- 3. Validasi & Parser Input ---
 
-def _validate_allowed(text: str) -> None:
-    low = text.lower()
-    if any(k in low for k in ("/", "÷", "frac", "pecahan")):
-        raise ValueError("Input pecahan tidak diizinkan pada versi sederhana ini.")
-    if any(k in low for k in ("^", "**", "pangkat")) or any(ch in text for ch in "⁰¹²³⁴⁵⁶⁷⁸⁹"):
-        raise ValueError("Input kuadrat/pangkat tidak diizinkan pada versi sederhana ini.")
-    if any(k in low for k in ("√", "∛", "∜", "sqrt", "cbrt", "akar", "root")):
-        raise ValueError("Input akar tidak diizinkan pada versi sederhana ini.")
-
-
-def parse_linear(text: str) -> tuple[Fraction, Fraction]:
-    if not text.strip():
+def baca_linear(teks: str) -> tuple[Fraction, Fraction]:
+    """Mengubah ekspresi linear ax + b menjadi pasangan (a, b)."""
+    if not teks.strip():
         raise ValueError("Ekspresi tidak boleh kosong.")
-    if re.search(r"\d\s+\d|[xX]\s+[xX\d]", text):
-        raise ValueError(f"Penulisan '{text}' tidak valid.")
-    compact = re.sub(r"\s+", "", text)
-    if "(" in compact or ")" in compact:
+    if re.search(r"\d\s+\d|[xX]\s+[xX\d]", teks):
+        raise ValueError(f"Penulisan '{teks}' tidak valid.")
+
+    ringkas = re.sub(r"\s+", "", teks)
+    if "(" in ringkas or ")" in ringkas:
         raise ValueError("Gunakan bentuk langsung ax + b atau |ax + b| tanpa tanda kurung.")
 
-    term_re = re.compile(r"[+-]?(?:\d+(?:\.\d+)?\*?[xX]|\d+(?:\.\d+)?|[xX])")
+    pola_suku = re.compile(r"[+-]?(?:\d+(?:\.\d+)?\*?[xX]|\d+(?:\.\d+)?|[xX])")
     pos, a, b = 0, Fraction(0), Fraction(0)
-    while pos < len(compact):
-        m = term_re.match(compact, pos)
-        if not m:
-            if "*" in compact[pos:] and "x" in compact.lower():
-                raise ValueError("Input kuadrat atau perkalian variabel tidak diizinkan.")
-            raise ValueError(f"Suku tidak dikenali di '{text}' (gunakan variabel x, angka, +, -).")
-        tok = m.group(0)
-        if pos > 0 and tok[0] not in "+-":
-            raise ValueError(f"Operator '+' atau '-' hilang pada '{text}'.")
-        pos = m.end()
-        if tok.lower().endswith("x"):
-            coef = tok[:-1].rstrip("*")
-            a += 1 if coef in ("", "+") else (-1 if coef == "-" else Fraction(coef))
+    while pos < len(ringkas):
+        cocok = pola_suku.match(ringkas, pos)
+        if not cocok:
+            raise ValueError(f"Suku '{teks}' tidak valid (gunakan hanya variabel x, angka, +, -).")
+        suku = cocok.group(0)
+        if pos > 0 and suku[0] not in "+-":
+            raise ValueError(f"Operator '+' atau '-' hilang pada '{teks}'.")
+        pos = cocok.end()
+        if suku.lower().endswith("x"):
+            koef = suku[:-1].rstrip("*")
+            a += 1 if koef in ("", "+") else (-1 if koef == "-" else Fraction(koef))
         else:
-            b += Fraction(tok)
+            b += Fraction(suku)
     return a, b
 
 
-def parse_inequality(raw: str) -> Problem:
-    if not raw or not raw.strip():
-        raise ValueError("Masukan pertidaksamaan masih kosong.")
-    text = raw.strip()
-    for src, dst in (("≤", "<="), ("≥", ">="), ("−", "-"), ("–", "-"), ("×", "*"), ("·", "*")):
-        text = text.replace(src, dst)
+def baca_pertidaksamaan(teks_soal: str) -> DataSoal:
+    """Memvalidasi dan memisahkan input pertidaksamaan."""
+    if not teks_soal or not teks_soal.strip():
+        raise ValueError("Soal pertidaksamaan tidak boleh kosong.")
 
-    _validate_allowed(text)
-    if "=<" in text or "=>" in text:
-        raise ValueError("Penulisan tidak baku. Gunakan '<=' atau '>='.")
-    if re.search(r"(?<![<>])=", text):
-        raise ValueError("Gunakan tanda pertidaksamaan (<, <=, >, >=), bukan '='.")
+    teks = teks_soal.strip()
+    for lama, baru in (("≤", "<="), ("≥", ">="), ("−", "-"), ("–", "-"), ("×", "*"), ("·", "*")):
+        teks = teks.replace(lama, baru)
 
-    ops = list(re.finditer(r"<=|>=|<|>", text))
-    if len(ops) != 1:
-        msg = "Tanda pertidaksamaan (<, <=, >, >=) tidak ditemukan." if not ops else "Hanya mendukung satu tanda pertidaksamaan."
-        raise ValueError(msg)
+    teks_kecil = teks.lower()
+    if any(k in teks_kecil for k in ("/", "÷", "frac", "pecahan")):
+        raise ValueError("Input pecahan tidak didukung.")
+    if any(k in teks_kecil for k in ("^", "**", "pangkat")) or any(ch in teks for ch in "⁰¹²³⁴⁵⁶⁷⁸⁹"):
+        raise ValueError("Input kuadrat atau pangkat tidak didukung.")
+    if any(k in teks_kecil for k in ("√", "∛", "∜", "sqrt", "cbrt", "akar", "root")):
+        raise ValueError("Input akar tidak didukung.")
+    if re.search(r"(?<![<>])=(?![<>])", teks) or "=<" in teks or "=>" in teks:
+        raise ValueError("Gunakan tanda pertidaksamaan yang valid: <, <=, >, atau >=.")
 
-    m = ops[0]
-    left, op, right = text[: m.start()].strip(), m.group(0), text[m.end() :].strip()
-    if not left or not right:
+    daftar_op = list(re.finditer(r"<=|>=|<|>", teks))
+    if len(daftar_op) != 1:
+        raise ValueError("Masukkan tepat satu tanda pertidaksamaan (<, <=, >, atau >=).")
+
+    m = daftar_op[0]
+    kiri, op, kanan = teks[: m.start()].strip(), m.group(0), teks[m.end() :].strip()
+    if not kiri or not kanan:
         raise ValueError("Kedua ruas pertidaksamaan harus diisi.")
-    if "|" in right and "|" not in left:
-        left, op, right = right, OP_FLIP[op], left
+    if "|" in kanan and "|" not in kiri:
+        kiri, op, kanan = kanan, BALIK_OP[op], kiri
 
-    if "|" in left or "|" in right:
-        if "|" in right or left.count("|") != 2 or not (left.startswith("|") and left.endswith("|")):
-            raise ValueError("Hanya mendukung satu harga mutlak berbentuk |ax + b| <op> c.")
-        a, b = parse_linear(left[1:-1])
-        ca, cb = parse_linear(right)
-        if ca != 0:
-            raise ValueError("Ruas kanan harga mutlak harus konstanta (|ax + b| tanda c).")
-        return Problem("abs", a, b, op, cb, raw.strip())
+    if "|" in kiri or "|" in kanan:
+        if "|" in kanan or kiri.count("|") != 2 or not (kiri.startswith("|") and kiri.endswith("|")):
+            raise ValueError("Gunakan bentuk harga mutlak |ax + b| (tanda) c.")
+        a, b = baca_linear(kiri[1:-1])
+        a_kanan, c = baca_linear(kanan)
+        if a_kanan != 0:
+            raise ValueError("Ruas kanan harga mutlak harus berupa konstanta c.")
+        return DataSoal("mutlak", a, b, op, c, teks_soal.strip())
 
-    a1, b1 = parse_linear(left)
-    a2, b2 = parse_linear(right)
-    return Problem("linear", a1 - a2, b1, op, b2, raw.strip(), rhs_a=a2)
+    a1, b1 = baca_linear(kiri)
+    a2, b2 = baca_linear(kanan)
+    return DataSoal("linear", a1 - a2, b1, op, b2, teks_soal.strip(), a_kanan=a2)
 
 
-# --- 4. Penyelesai & Langkah Perhitungan ---
+# --- 4. Penyelesaian & Langkah Perhitungan ---
 
-def solve_linear(a: Fraction, b: Fraction, op: str, c: Fraction, indent: str = "") -> tuple[SolutionSet, list[str]]:
-    steps = [f"{indent}• Bentuk pertidaksamaan: {fmt_lin(a, b)} {OP_SYM[op]} {fmt_num(c)}"]
-    rhs = c - b
+def selesaikan_linear(a: Fraction, b: Fraction, op: str, c: Fraction, indentasi: str = "") -> tuple[Himpunan, list[str]]:
+    langkah = [f"{indentasi}• Bentuk pertidaksamaan: {format_linear(a, b)} {SIMBOL_OP[op]} {format_angka(c)}"]
+    ruas_kanan = c - b
     if b != 0:
-        steps.append(f"{indent}• Pindahkan konstanta: {fmt_lin(a, Fraction(0))} {OP_SYM[op]} {fmt_num(rhs)}")
+        langkah.append(f"{indentasi}• Pindahkan konstanta: {format_linear(a, Fraction(0))} {SIMBOL_OP[op]} {format_angka(ruas_kanan)}")
+
     if a == 0:
-        ok = {"<": 0 < rhs, "<=": 0 <= rhs, ">": 0 > rhs, ">=": 0 >= rhs}[op]
-        steps.append(f"{indent}• Hasil 0 {OP_SYM[op]} {fmt_num(rhs)} → selalu {'BENAR (x ∈ ℝ)' if ok else 'SALAH (∅)'}.")
-        return (REALS if ok else EMPTY), steps
+        benar = {"<": 0 < ruas_kanan, "<=": 0 <= ruas_kanan, ">": 0 > ruas_kanan, ">=": 0 >= ruas_kanan}[op]
+        langkah.append(f"{indentasi}• Hasil 0 {SIMBOL_OP[op]} {format_angka(ruas_kanan)} → selalu {'benar (ℝ)' if benar else 'salah (∅)'}.")
+        return (REAL if benar else KOSONG), langkah
 
-    bound = rhs / a
+    batas = ruas_kanan / a
     if a > 0:
-        f_op = op
+        op_akhir = op
         if a != 1:
-            steps.append(f"{indent}• Bagi dengan {fmt_num(a)} (positif, tanda tetap): x {OP_SYM[f_op]} {fmt_num(bound)}")
+            langkah.append(f"{indentasi}• Bagi kedua ruas dengan {format_angka(a)} (positif, tanda tetap): x {SIMBOL_OP[op_akhir]} {format_angka(batas)}")
     else:
-        f_op = OP_FLIP[op]
-        steps.append(f"{indent}• Bagi dengan {fmt_num(a)} (negatif → tanda berbalik dari {OP_SYM[op]} ke {OP_SYM[f_op]}): x {OP_SYM[f_op]} {fmt_num(bound)}")
-    inc = f_op in ("<=", ">=")
-    return ([(None, False, bound, inc)] if f_op in ("<", "<=") else [(bound, inc, None, False)]), steps
+        op_akhir = BALIK_OP[op]
+        langkah.append(
+            f"{indentasi}• Bagi kedua ruas dengan {format_angka(a)} "
+            f"(negatif → tanda berbalik dari {SIMBOL_OP[op]} menjadi {SIMBOL_OP[op_akhir]}): "
+            f"x {SIMBOL_OP[op_akhir]} {format_angka(batas)}"
+        )
+    termasuk = op_akhir in ("<=", ">=")
+    hp = [(None, False, batas, termasuk)] if op_akhir in ("<", "<=") else [(batas, termasuk, None, False)]
+    return hp, langkah
 
 
-def solve_problem(prob: Problem) -> tuple[SolutionSet, list[str]]:
-    if prob.kind == "linear":
-        sol, steps = solve_linear(prob.a, prob.b, prob.op, prob.c)
-        steps.append(f"• Himpunan Penyelesaian (HP): {fmt_hp(sol)}")
-        return sol, steps
+def selesaikan_soal(soal: DataSoal) -> tuple[Himpunan, list[str]]:
+    if soal.jenis == "linear":
+        hp, langkah = selesaikan_linear(soal.a, soal.b, soal.op, soal.c)
+        langkah.append(f"• Himpunan Penyelesaian (HP): {format_hp(hp)}")
+        return hp, langkah
 
-    inner, op_s = fmt_lin(prob.a, prob.b), OP_SYM[prob.op]
-    is_irisan = prob.op in ("<", "<=")
-    comb = "IRISAN (∩)" if is_irisan else "GABUNGAN (∪)"
-    steps = [f"• Bentuk harga mutlak: |{inner}| {op_s} {fmt_num(prob.c)}"]
+    isi = format_linear(soal.a, soal.b)
+    sim_op = SIMBOL_OP[soal.op]
+    pakai_irisan = soal.op in ("<", "<=")
+    kata_gabung = "irisan (∩)" if pakai_irisan else "gabungan (∪)"
+    langkah = [f"• Bentuk harga mutlak: |{isi}| {sim_op} {format_angka(soal.c)}"]
 
-    if prob.c < 0:
-        steps += [
-            f"• Sifat harga mutlak: |{inner}| selalu ≥ 0 (tidak pernah negatif).",
-            f"• Pemecahan dua kasus ({inner} dan -({inner})) dengan {comb}:",
-            f"  - Kasus 1 [+({inner})]: {inner} {op_s} {fmt_num(prob.c)}",
-            f"  - Kasus 2 [-({inner})]: -({inner}) {op_s} {fmt_num(prob.c)}",
+    if soal.c < 0:
+        langkah += [
+            f"• Sifat harga mutlak: |{isi}| selalu ≥ 0 (tidak pernah negatif).",
+            f"• Tinjau dua kasus ({isi} dan -({isi})):",
+            f"  - Kasus 1 [+({isi})]: {isi} {sim_op} {format_angka(soal.c)}",
+            f"  - Kasus 2 [-({isi})]: -({isi}) {sim_op} {format_angka(soal.c)}",
         ]
-        if is_irisan:
-            steps.append(f"• Karena |{inner}| ≥ 0 tidak mungkin {op_s} {fmt_num(prob.c)} → HP = ∅.")
-            return EMPTY, steps
-        steps.append(f"• Karena |{inner}| ≥ 0 selalu {op_s} {fmt_num(prob.c)} → HP = (-∞, ∞)  (ℝ).")
-        return REALS, steps
+        if pakai_irisan:
+            langkah.append(f"• Karena |{isi}| ≥ 0 tidak mungkin {sim_op} {format_angka(soal.c)} → HP = ∅.")
+            return KOSONG, langkah
+        langkah.append(f"• Karena |{isi}| ≥ 0 selalu {sim_op} {format_angka(soal.c)} → HP = (-∞, ∞)  (ℝ).")
+        return REAL, langkah
 
-    steps.append(f"• Pecah menjadi dua kasus yang digabung dengan {comb}:")
-    steps.append(f"  [Kasus 1: ambil +({inner})]")
-    hp1, s1 = solve_linear(prob.a, prob.b, prob.op, prob.c, "    ")
-    steps += s1 + [f"    → HP₁ = {fmt_hp(hp1)}", f"  [Kasus 2: ambil -({inner})]"]
-    hp2, s2 = solve_linear(-prob.a, -prob.b, prob.op, prob.c, "    ")
-    steps += s2 + [f"    → HP₂ = {fmt_hp(hp2)}"]
+    langkah.append(f"• Pecah menjadi dua kasus dan gabungkan dengan {kata_gabung}:")
+    langkah.append(f"  [Kasus 1: +({isi})]")
+    hp1, l1 = selesaikan_linear(soal.a, soal.b, soal.op, soal.c, "    ")
+    langkah += l1 + [f"    → HP₁ = {format_hp(hp1)}", f"  [Kasus 2: -({isi})]"]
+    hp2, l2 = selesaikan_linear(-soal.a, -soal.b, soal.op, soal.c, "    ")
+    langkah += l2 + [f"    → HP₂ = {format_hp(hp2)}"]
 
-    hp = intersect_sets(hp1, hp2) if is_irisan else normalize_set(hp1 + hp2)
-    sym = "∩" if is_irisan else "∪"
-    steps.append(f"• Gabungkan ({sym}): {fmt_hp(hp1)} {sym} {fmt_hp(hp2)} = {fmt_hp(hp)}")
-    return hp, steps
+    hp = irisan_interval(hp1, hp2) if pakai_irisan else rapikan_interval(hp1 + hp2)
+    sim = "∩" if pakai_irisan else "∪"
+    langkah.append(f"• Hasil {kata_gabung}: {format_hp(hp1)} {sim} {format_hp(hp2)} = {format_hp(hp)}")
+    return hp, langkah
 
 
 # --- 5. Visualisasi Matplotlib (Grafik & Garis Bilangan) ---
 
-def build_figure(prob: Problem, sol: SolutionSet) -> Figure:
-    bounds = get_bounds(sol)
-    hints = [float(p) for p, _ in bounds] + ([float(-prob.b / prob.a)] if prob.a != 0 else [])
-    x_min, x_max = (min(hints) - 4.0, max(hints) + 4.0) if hints else (-6.0, 6.0)
+def buat_visualisasi(soal: DataSoal, hp: Himpunan) -> Figure:
+    """Membuat grafik fungsi dan garis bilangan menggunakan Matplotlib."""
+    daftar_batas = ambil_titik_batas(hp)
+    acuan = [float(p) for p, _ in daftar_batas] + ([float(-soal.b / soal.a)] if soal.a != 0 else [])
+    x_min, x_max = (min(acuan) - 4.0, max(acuan) + 4.0) if acuan else (-6.0, 6.0)
     if x_max - x_min < 8.0:
-        mid = (x_min + x_max) / 2.0
-        x_min, x_max = mid - 4.0, mid + 4.0
+        tengah = (x_min + x_max) / 2.0
+        x_min, x_max = tengah - 4.0, tengah + 4.0
 
     xs = [x_min + i * (x_max - x_min) / 200.0 for i in range(201)]
-    if prob.kind == "abs" and prob.a != 0 and x_min < float(-prob.b / prob.a) < x_max:
-        xs = sorted(xs + [float(-prob.b / prob.a)])
-    af, bf, cf, raf = float(prob.a), float(prob.b), float(prob.c), float(prob.rhs_a)
-    ys_l = [abs(af * x + bf) if prob.kind == "abs" else (af + raf) * x + bf for x in xs]
-    ys_r = [raf * x + cf for x in xs]
+    if soal.jenis == "mutlak" and soal.a != 0 and x_min < float(-soal.b / soal.a) < x_max:
+        xs = sorted(xs + [float(-soal.b / soal.a)])
 
-    fig, (ax_g, ax_l) = plt.subplots(2, 1, figsize=(9.2, 6.4), gridspec_kw={"height_ratios": [3, 1.3]})
-    fig.suptitle(f"{prob.raw}   →   HP = {fmt_hp(sol)}", fontsize=13, fontweight="bold")
+    af, bf, cf, ak = float(soal.a), float(soal.b), float(soal.c), float(soal.a_kanan)
+    ys_kiri = [abs(af * x + bf) if soal.jenis == "mutlak" else (af + ak) * x + bf for x in xs]
+    ys_kanan = [ak * x + cf for x in xs]
 
-    # Grafik fungsi + sumbu-x memenuhi
-    ax_g.grid(True, linestyle=":", color="#cbd5e1")
-    ax_g.axhline(0, color="#475569", lw=1.1)
-    ax_g.axvline(0, color="#94a3b8", lw=0.9, ls="--")
-    ax_g.plot(xs, ys_l, color="#2563eb", lw=2.2, label=f"y = |{fmt_lin(prob.a, prob.b)}|" if prob.kind == "abs" else f"y = {fmt_lin(prob.a + prob.rhs_a, prob.b)}")
-    ax_g.plot(xs, ys_r, color="#dc2626", lw=2.0, ls="--", label=f"y = {fmt_lin(prob.rhs_a, prob.c)}")
+    fig, (ax_grafik, ax_garis) = plt.subplots(2, 1, figsize=(9.2, 6.4), gridspec_kw={"height_ratios": [3, 1.3]})
+    fig.suptitle(f"{soal.teks_asli}   →   HP = {format_hp(hp)}", fontsize=13, fontweight="bold")
 
-    def _plot_dots(ax, size: int, label_text: bool = False) -> None:
-        for val, inc in bounds:
-            bx = float(val)
-            ax.scatter([bx], [0], s=size, facecolor="#16a34a" if inc else "white",
-                       edgecolor="#14532d" if inc else "#16a34a", lw=2.2, zorder=7)
-            if label_text:
-                ax.text(bx, -0.45, fmt_num(val), ha="center", va="top", fontsize=9.5, fontweight="bold")
+    # Panel 1: Grafik fungsi + penandaan sumbu-x yang memenuhi
+    ax_grafik.grid(True, linestyle=":", color="#cbd5e1")
+    ax_grafik.axhline(0, color="#475569", lw=1.1)
+    ax_grafik.axvline(0, color="#94a3b8", lw=0.9, ls="--")
+    label_kiri = f"y = |{format_linear(soal.a, soal.b)}|" if soal.jenis == "mutlak" else f"y = {format_linear(soal.a + soal.a_kanan, soal.b)}"
+    ax_grafik.plot(xs, ys_kiri, color="#2563eb", lw=2.2, label=label_kiri)
+    ax_grafik.plot(xs, ys_kanan, color="#dc2626", lw=2.0, ls="--", label=f"y = {format_linear(soal.a_kanan, soal.c)}")
 
-    if sol == REALS:
-        ax_g.axvspan(x_min, x_max, color="#22c55e", alpha=0.14)
-        ax_g.plot([x_min, x_max], [0, 0], color="#16a34a", lw=5.0, label="Sumbu-x memenuhi (ℝ)")
-    elif not sol:
-        ax_g.text(0.5, 0.88, "HP = ∅ (Tidak ada bagian sumbu-x yang memenuhi)", transform=ax_g.transAxes,
-                  ha="center", color="#991b1b", fontweight="bold",
-                  bbox=dict(boxstyle="round,pad=0.3", facecolor="#fee2e2", edgecolor="#ef4444"))
+    def gambar_bulatan(ax, ukuran: int, beri_label: bool = False) -> None:
+        for nilai, termasuk in daftar_batas:
+            bx = float(nilai)
+            ax.scatter(
+                [bx],
+                [0],
+                s=ukuran,
+                facecolor="#16a34a" if termasuk else "white",
+                edgecolor="#14532d" if termasuk else "#16a34a",
+                lw=2.2,
+                zorder=7,
+            )
+            if beri_label:
+                ax.text(bx, -0.45, format_angka(nilai), ha="center", va="top", fontsize=9.5, fontweight="bold")
+
+    if hp == REAL:
+        ax_grafik.axvspan(x_min, x_max, color="#22c55e", alpha=0.14)
+        ax_grafik.plot([x_min, x_max], [0, 0], color="#16a34a", lw=5.0, label="Sumbu-x memenuhi (ℝ)")
+    elif not hp:
+        ax_grafik.text(
+            0.5, 0.88, "HP = ∅ (Tidak ada bagian sumbu-x yang memenuhi)",
+            transform=ax_grafik.transAxes, ha="center", color="#991b1b", fontweight="bold",
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="#fee2e2", edgecolor="#ef4444"),
+        )
     else:
-        for i, (lo, _, hi, _) in enumerate(sol):
+        for i, (lo, _, hi, _) in enumerate(hp):
             sa, sb = (x_min if lo is None else float(lo)), (x_max if hi is None else float(hi))
-            ax_g.axvspan(sa, sb, color="#22c55e", alpha=0.14)
-            ax_g.plot([sa, sb], [0, 0], color="#16a34a", lw=5.0, solid_capstyle="butt",
-                      label="Daerah memenuhi pada sumbu-x" if i == 0 else None)
-        _plot_dots(ax_g, 85)
-    ax_g.set(xlim=(x_min, x_max), xlabel="x", ylabel="y", title="Grafik Fungsi & Daerah Memenuhi pada Sumbu-x")
-    ax_g.legend(loc="best", fontsize=9)
+            ax_grafik.axvspan(sa, sb, color="#22c55e", alpha=0.14)
+            ax_grafik.plot(
+                [sa, sb], [0, 0], color="#16a34a", lw=5.0, solid_capstyle="butt",
+                label="Daerah memenuhi pada sumbu-x" if i == 0 else None,
+            )
+        gambar_bulatan(ax_grafik, 85)
+    ax_grafik.set(xlim=(x_min, x_max), xlabel="x", ylabel="y", title="Grafik Fungsi & Daerah Memenuhi pada Sumbu-x")
+    ax_grafik.legend(loc="best", fontsize=9)
 
-    # Garis bilangan (ax.plot + ax.scatter + arsiran)
-    span = x_max - x_min
-    ax_l.plot([x_min, x_max], [0, 0], color="#334155", lw=2.0, zorder=2)
-    if sol == REALS:
-        ax_l.plot([x_min, x_max], [0, 0], color="#16a34a", lw=5.5, zorder=3)
-        ax_l.fill_between([x_min + 0.015 * span, x_max - 0.015 * span], -0.25, 0.25,
-                          facecolor="#86efac", alpha=0.5, hatch="///", edgecolor="#15803d", zorder=1)
-    elif not sol:
-        ax_l.text(0.5, 0.68, "HP = ∅ (Tidak ada daerah diarsir)", transform=ax_l.transAxes,
-                  ha="center", color="#991b1b", fontweight="bold")
+    # Panel 2: Garis bilangan (bulatan penuh/kosong + arsiran)
+    rentang = x_max - x_min
+    ax_garis.plot([x_min, x_max], [0, 0], color="#334155", lw=2.0, zorder=2)
+    if hp == REAL:
+        ax_garis.plot([x_min, x_max], [0, 0], color="#16a34a", lw=5.5, zorder=3)
+        ax_garis.fill_between(
+            [x_min + 0.015 * rentang, x_max - 0.015 * rentang], -0.25, 0.25,
+            facecolor="#86efac", alpha=0.5, hatch="///", edgecolor="#15803d", zorder=1,
+        )
+    elif not hp:
+        ax_garis.text(0.5, 0.68, "HP = ∅ (Tidak ada daerah diarsir)", transform=ax_garis.transAxes,
+                      ha="center", color="#991b1b", fontweight="bold")
     else:
-        for lo, _, hi, _ in sol:
+        for lo, _, hi, _ in hp:
             sa, sb = (x_min if lo is None else float(lo)), (x_max if hi is None else float(hi))
-            ax_l.plot([sa, sb], [0, 0], color="#16a34a", lw=5.5, solid_capstyle="butt", zorder=3)
-            fa, fb = sa + (0.015 * span if lo is None else 0), sb - (0.015 * span if hi is None else 0)
+            ax_garis.plot([sa, sb], [0, 0], color="#16a34a", lw=5.5, solid_capstyle="butt", zorder=3)
+            fa, fb = sa + (0.015 * rentang if lo is None else 0), sb - (0.015 * rentang if hi is None else 0)
             if fb > fa:
-                ax_l.fill_between([fa, fb], -0.25, 0.25, facecolor="#86efac", alpha=0.5,
-                                  hatch="///", edgecolor="#15803d", zorder=1)
+                ax_garis.fill_between(
+                    [fa, fb], -0.25, 0.25, facecolor="#86efac", alpha=0.5,
+                    hatch="///", edgecolor="#15803d", zorder=1,
+                )
             if lo is None:
-                ax_l.annotate("", xy=(x_min, 0), xytext=(x_min + 0.04 * span, 0),
-                              arrowprops=dict(arrowstyle="-|>", color="#16a34a", lw=2.5), zorder=6)
+                ax_garis.annotate("", xy=(x_min, 0), xytext=(x_min + 0.04 * rentang, 0),
+                                  arrowprops=dict(arrowstyle="-|>", color="#16a34a", lw=2.5), zorder=6)
             if hi is None:
-                ax_l.annotate("", xy=(x_max, 0), xytext=(x_max - 0.04 * span, 0),
-                              arrowprops=dict(arrowstyle="-|>", color="#16a34a", lw=2.5), zorder=6)
-        _plot_dots(ax_l, 130, label_text=True)
+                ax_garis.annotate("", xy=(x_max, 0), xytext=(x_max - 0.04 * rentang, 0),
+                                  arrowprops=dict(arrowstyle="-|>", color="#16a34a", lw=2.5), zorder=6)
+        gambar_bulatan(ax_garis, 130, beri_label=True)
 
-    ax_l.set(xlim=(x_min, x_max), ylim=(-0.9, 0.85), yticks=[], title="Garis Bilangan & Daerah Penyelesaian")
-    for s in ("left", "right", "top"):
-        ax_l.spines[s].set_visible(False)
-    ax_l.legend(
+    ax_garis.set(xlim=(x_min, x_max), ylim=(-0.9, 0.85), yticks=[], title="Garis Bilangan & Daerah Penyelesaian")
+    for sisi in ("left", "right", "top"):
+        ax_garis.spines[sisi].set_visible(False)
+    ax_garis.legend(
         handles=[
             Line2D([0], [0], marker="o", color="none", markerfacecolor="#16a34a", markeredgecolor="#14532d", ms=8, label="Bulatan penuh (≤, ≥)"),
             Line2D([0], [0], marker="o", color="none", markerfacecolor="white", markeredgecolor="#16a34a", mew=2, ms=8, label="Bulatan kosong (<, >)"),
@@ -400,104 +379,51 @@ def build_figure(prob: Problem, sol: SolutionSet) -> Figure:
     return fig
 
 
-# --- 6. CLI & Pengujian Mandiri ---
+# --- 6. Program Utama CLI ---
 
-def run_solve(raw: str, show_plot: bool = True, save_path: Optional[str] = None) -> bool:
-    try:
-        prob = parse_inequality(raw)
-        sol, steps = solve_problem(prob)
-    except ValueError as exc:
-        print(f"\n[Input Ditolak] {exc}\n")
-        return False
-
-    print("\n" + "=" * 60 + f"\nSoal : {prob.raw}\nLangkah Penyelesaian:")
-    for s in steps:
-        print(f"  {s}")
-    print(f"\nHimpunan Penyelesaian (HP): {fmt_hp(sol)}\nGaris Bilangan (Ringkasan CLI):")
-    print(ascii_line(sol) + "\n" + "=" * 60 + "\n")
-
-    if save_path:
-        fig = build_figure(prob, sol)
-        fig.savefig(save_path, dpi=140, bbox_inches="tight")
-        plt.close(fig)
-        print(f"[✓] Grafik disimpan ke: {save_path}\n")
-    if show_plot:
-        fig = build_figure(prob, sol)
-        plt.show()
-        plt.close(fig)
-    return True
-
-
-def run_self_test() -> bool:
-    print("\n=== UJI KASUS WAJIB SPESIFIKASI ===")
-    all_ok = True
-    for expr, exp in MANDATORY_TESTS:
-        sol, _ = solve_problem(parse_inequality(expr))
-        got = fmt_hp(sol)
-        ok = got == exp
-        all_ok &= ok
-        print(f"  [{'LULUS' if ok else 'GAGAL'}] {expr:16s} -> {got} (harapan: {exp})")
-    print()
-    return all_ok
-
-
-def main(argv: Optional[list[str]] = None) -> int:
+def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         try:
             sys.stdout.reconfigure(encoding="utf-8")
         except Exception:
             pass
 
-    ap = argparse.ArgumentParser(description="Intervly (Versi Sederhana): Pertidaksamaan Linear & Harga Mutlak.")
-    ap.add_argument("expr", nargs="?", help="Pertidaksamaan untuk diselesaikan langsung.")
-    ap.add_argument("--no-plot", action="store_true", help="Nonaktifkan jendela grafik Matplotlib.")
-    ap.add_argument("--save", help="Simpan grafik dan garis bilangan ke file PNG.")
-    ap.add_argument("--uji", action="store_true", help="Jalankan kasus uji wajib spesifikasi.")
-    args = ap.parse_args(argv)
-
-    if args.uji:
-        return 0 if run_self_test() else 1
-    if args.expr:
-        return 0 if run_solve(args.expr, show_plot=not args.no_plot, save_path=args.save) else 1
-
-    auto_plot, last_raw = not args.no_plot, None
-    print("=" * 60)
-    print("  INTERVLY (Versi Sederhana) — Linear & Harga Mutlak")
-    print("  Contoh  : 3x - 2 >= 4 | |x - 2| < 3 | |2x + 1| >= 5")
-    print("  Catatan : Tidak menerima input kuadrat, akar, atau pecahan.")
-    print("  Perintah: contoh | uji | grafik on/off | simpan <file> | keluar")
-    print("=" * 60)
+    print("=" * 58)
+    print("  INTERVLY — Pertidaksamaan Linear & Harga Mutlak")
+    print("  Contoh : 3x - 2 >= 4 | |x - 2| < 3 | |2x + 1| >= 5")
+    print("  Ketik 'keluar' untuk mengakhiri program.")
+    print("=" * 58)
 
     while True:
         try:
-            cmd = input("intervly> ").strip()
+            masukan = input("intervly> ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\nSampai jumpa!")
             break
-        if not cmd:
+        if not masukan:
             continue
-        low = cmd.lower().lstrip(":")
-        if low in ("keluar", "exit", "quit", "q"):
+        if masukan.lower() in ("keluar", "exit", "quit", "q"):
             print("Sampai jumpa!")
             break
-        if low == "uji":
-            run_self_test()
-        elif low == "contoh":
-            for i, (ex, exp) in enumerate(MANDATORY_TESTS, 1):
-                print(f"  [{i}] {ex:16s} (HP: {exp})")
-        elif low in ("grafik on", "grafik off"):
-            auto_plot = low.endswith("on")
-            print(f"Grafik otomatis {'diaktifkan' if auto_plot else 'dimatikan'}.")
-        elif low.startswith("simpan"):
-            if not last_raw:
-                print("Belum ada soal yang diselesaikan.")
-            else:
-                fname = cmd.split(maxsplit=1)[1].strip() if len(cmd.split(maxsplit=1)) == 2 else "hasil_intervly.png"
-                run_solve(last_raw, show_plot=False, save_path=fname)
-        elif run_solve(cmd, show_plot=auto_plot):
-            last_raw = cmd
-    return 0
+
+        try:
+            soal = baca_pertidaksamaan(masukan)
+            hp, langkah = selesaikan_soal(soal)
+        except ValueError as err:
+            print(f"\n[Input Ditolak] {err}\n")
+            continue
+
+        print("\n" + "=" * 58)
+        print(f"Soal: {soal.teks_asli}\nLangkah Penyelesaian:")
+        for baris in langkah:
+            print(f"  {baris}")
+        print(f"\nHimpunan Penyelesaian (HP): {format_hp(hp)}")
+        print("=" * 58 + "\n")
+
+        fig = buat_visualisasi(soal, hp)
+        plt.show()
+        plt.close(fig)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
