@@ -2,22 +2,34 @@
 
 **Mata Kuliah:** Matematika Dasar (RL118) — Quiz 3  
 **Studi Kasus:** Kasus B — Pertidaksamaan dan Harga Mutlak (Sistem Bilangan Real dan Harga Mutlak)  
-**Nama Aplikasi:** Intervly (Versi CLI Sederhana Satu File)  
-**Berkas Program:** `main.py`  
+**Nama Aplikasi:** Intervly (Versi Web Streamlit & CLI)  
+**Berkas Program:** `app.py` (Web Streamlit), `main.py` (CLI), dan modul inti (`model.py`, `pembaca_soal.py`, `penyelesaian.py`, `interval.py`, `format_teks.py`, `visualisasi.py`)  
 **Kelompok / Anggota:** *(Isi Nama & NIM anggota kelompok sebelum dikumpulkan)*  
 
 ---
 
-## 1. Deskripsi Singkat Aplikasi
+## 1. Deskripsi Singkat Aplikasi & Struktur Berkas
 
-**Intervly** adalah aplikasi berbasis Command Line Interface (CLI) berbahasa Python untuk menyelesaikan pertidaksamaan linear satu variabel berbentuk $ax + b \text{ (tanda) } c$ dan pertidaksamaan harga mutlak berbentuk $|ax + b| \text{ (tanda) } c$ pada himpunan bilangan real ($\mathbb{R}$).
+**Intervly** adalah aplikasi berbasis Python untuk menyelesaikan pertidaksamaan linear satu variabel berbentuk $ax + b \text{ (tanda) } c$ dan pertidaksamaan harga mutlak berbentuk $|ax + b| \text{ (tanda) } c$ pada himpunan bilangan real ($\mathbb{R}$). Aplikasi tersedia dalam dua antarmuka yang memakai mesin perhitungan yang sama: **antarmuka web interaktif (Streamlit)** lewat `app.py` dan **antarmuka terminal (CLI)** lewat `main.py`.
 
 Aplikasi menerima input yang dapat diubah-ubah secara bebas oleh pengguna, melakukan perhitungan secara eksak menggunakan bilangan rasional (`fractions.Fraction`), dan menyajikan hasil dalam **tiga bentuk**:
 1. **Himpunan Penyelesaian (HP)** dalam notasi interval.
 2. **Grafik fungsi** $y = ax + b$ atau $y = |ax + b|$ bersama garis $y = c$ dengan bagian sumbu-$x$ yang memenuhi pertidaksamaan ditandai secara jelas.
 3. **Garis bilangan** lengkap dengan **bulatan penuh** ($\le, \ge$), **bulatan kosong** ($<, >$), serta **daerah penyelesaian yang diarsir**.
 
-> **Batasan Versi Sederhana:** Aplikasi ini berfokus pada bentuk linear dan harga mutlak dasar, sehingga secara sengaja menolak masukan berupa kuadrat/pangkat (`^`, `²`, `x*x`), akar (`sqrt`, `√`, `akar`), dan pecahan (`/`).
+> **Batasan Input:** Aplikasi ini berfokus pada bentuk linear dan harga mutlak dasar, sehingga secara sengaja menolak masukan berupa kuadrat/pangkat (`^`, `²`, `x*x`), akar (`sqrt`, `√`, `akar`), dan pecahan (`/`).
+
+### Struktur Berkas Proyek
+| Berkas | Peran |
+| :--- | :--- |
+| `app.py` | Antarmuka web interaktif menggunakan **Streamlit** |
+| `main.py` | Antarmuka baris perintah (**CLI**) lewat terminal |
+| `model.py` | Definisi tipe data (`DataPertidaksamaan`, `Interval`, `DaftarInterval`) dan konstanta |
+| `pembaca_soal.py` | Validasi dan parser input teks menjadi struktur soal (`baca_soal_pertidaksamaan`) |
+| `penyelesaian.py` | Perhitungan pertidaksamaan linear & pemecahan 2 kasus harga mutlak (`hitung_soal_pertidaksamaan`) |
+| `interval.py` | Operasi irisan (`cari_irisan_interval`), gabungan (`gabungkan_interval`), dan titik batas |
+| `format_teks.py` | Pemformatan angka, ekspresi linear, dan notasi HP (`ubah_himpunan_ke_teks`) |
+| `visualisasi.py` | Pembuatan grafik fungsi & garis bilangan dengan Matplotlib (`buat_grafik_dan_garis_bilangan`) |
 
 ---
 
@@ -30,10 +42,23 @@ Pastikan **Python 3.10+** sudah terpasang di perangkat, lalu pasang pustaka yang
 pip install -r requirements.txt
 ```
 
-Isi dependensi utama:
-- `matplotlib>=3.8.0` (untuk visualisasi grafik fungsi dan garis bilangan).
+Isi `requirements.txt`:
+- `streamlit` (untuk menjalankan antarmuka web di `app.py`).
+- `matplotlib` (untuk visualisasi grafik fungsi dan garis bilangan).
 
-### B. Menjalankan Aplikasi (Mode Interaktif CLI)
+### B. Menjalankan Versi Web (Streamlit — `app.py`) *(Direkomendasikan)*
+Jalankan perintah berikut di folder proyek:
+
+```powershell
+streamlit run app.py
+```
+
+1. Browser akan terbuka otomatis menuju aplikasi web **Intervly** (umumnya di alamat lokal `http://localhost:8501`).
+2. Masukkan soal pertidaksamaan pada kolom **"Masukkan pertidaksamaan"** (misalnya `2x-7 > 3` atau `|x + 3| <= 5`), lalu tekan **Enter** atau klik tombol **"Selesaikan"**.
+3. Halaman web langsung menampilkan **Langkah Penyelesaian**, **Himpunan Penyelesaian (HP)**, serta gambar **Grafik & Garis Bilangan**.
+4. Jika input tidak valid, pesan kesalahan (`Input tidak valid: ...`) tampil di kotak peringatan merah.
+
+### C. Menjalankan Versi Terminal (CLI — `main.py`)
 Jalankan perintah berikut di folder proyek:
 
 ```powershell
@@ -41,35 +66,37 @@ python main.py
 ```
 
 Setelah prompt `intervly>` muncul:
-1. Ketik langsung soal pertidaksamaan (misalnya `2x-7 > 3` atau `|x + 3| <= 5`), lalu tekan **Enter**.
-2. Aplikasi akan mencetak langkah penyelesaian dan Himpunan Penyelesaian (HP) di terminal, kemudian **otomatis membuka jendela grafik dan garis bilangan Matplotlib**.
+1. Ketik langsung soal pertidaksamaan, lalu tekan **Enter**.
+2. Aplikasi mencetak langkah penyelesaian dan Himpunan Penyelesaian (HP) di terminal, lalu **otomatis membuka jendela grafik dan garis bilangan Matplotlib**.
 3. Tutup jendela grafik Matplotlib untuk kembali ke prompt `intervly>` dan memasukkan soal berikutnya.
 
-**Perintah yang Tersedia:**
+**Perintah yang Tersedia di CLI:**
 | Perintah | Fungsi |
 | :--- | :--- |
 | `<soal pertidaksamaan>` | Menyelesaikan soal, menampilkan langkah & HP, serta otomatis menampilkan grafik dan garis bilangan. |
-| `keluar` *(atau `exit`, `quit`, `q`)* | Keluar dari aplikasi. |
+| `keluar` *(atau `exit`, `quit`, `q`)* | Keluar dari aplikasi CLI. |
 
 ---
 
 ## 3. Daftar Fitur Aplikasi
 
-1. **Input Pertidaksamaan & Validasi Bentuk (`baca_pertidaksamaan`, `baca_linear`)**
+1. **Dua Antarmuka Berbagi Mesin Inti (`app.py` dan `main.py`)**
+   - Pengguna dapat memilih tampilan web modern berbasis Streamlit (`app.py`) maupun terminal CLI (`main.py`) dengan hasil perhitungan dan grafik yang identik.
+2. **Input Pertidaksamaan & Validasi Bentuk (`pembaca_soal.py`: `baca_soal_pertidaksamaan`, `baca_bentuk_linear`)**
    - Mendukung pertidaksamaan linear dengan tanda `<`, `<=` (`≤`), `>`, `>=` (`≥`), termasuk variabel di kedua ruas (misalnya `3x < 4-x`).
    - Mendukung pertidaksamaan harga mutlak `|ax + b| (tanda) c` (termasuk spasi di dalam tanda mutlak seperti `| x + 4 | < 7` atau posisi terbalik seperti `5 > |x - 1|`).
    - Menolak masukan kuadrat/pangkat, akar, pecahan, tanda kurung, maupun tanda persamaan `=` dengan pesan penolakan yang jelas.
-2. **Langkah Penyelesaian Runtut (`selesaikan_linear`, `selesaikan_soal`)**
+3. **Langkah Penyelesaian Runtut (`penyelesaian.py`: `hitung_pertidaksamaan_linear`, `hitung_soal_pertidaksamaan`)**
    - Menampilkan tahapan pemindahan konstanta dan pembagian koefisien langkah demi langkah.
    - Secara otomatis **membalik arah tanda pertidaksamaan** apabila kedua ruas dibagi bilangan negatif, disertai keterangan eksplisit.
-   - Khusus pertidaksamaan harga mutlak, wajib menampilkan **pemecahan dua kasus**: $+(ax + b)$ dan $-(ax + b)$, lalu menggabungkannya dengan **irisan ($\cap$)** untuk tanda $<, \le$ atau **gabungan ($\cup$)** untuk tanda $>, \ge$.
-3. **Penanganan Kasus Khusus (Edge Cases)**
-   - Menangani **himpunan kosong ($\emptyset$)**, misalnya `|x + 1| < -2` atau pertidaksamaan konstan salah seperti `0x + 1 > 5`.
-   - Menangani **seluruh bilangan real ($\mathbb{R}$ / $(-\infty, \infty)$)**, misalnya `|x + 1| >= -2` atau pertidaksamaan konstan benar seperti `0x + 5 > 2`.
+   - Khusus pertidaksamaan harga mutlak, wajib menampilkan **pemecahan dua kasus**: $+(ax + b)$ dan $-(ax + b)$, lalu menggabungkannya dengan **irisan ($\cap$)** (`cari_irisan_interval`) untuk tanda $<, \le$ atau **gabungan ($\cup$)** (`gabungkan_interval`) untuk tanda $>, \ge$.
+4. **Penanganan Kasus Khusus (Edge Cases)**
+   - Menangani **himpunan kosong ($\emptyset$)** (`HIMPUNAN_KOSONG`), misalnya `|x + 1| < -2` atau pertidaksamaan konstan salah seperti `0x + 1 > 5`.
+   - Menangani **seluruh bilangan real ($\mathbb{R}$ / $(-\infty, \infty)$)** (`SEMUA_BILANGAN_REAL`), misalnya `|x + 1| >= -2` atau pertidaksamaan konstan benar seperti `0x + 5 > 2`.
    - Menangani titik tunggal $\{a\}$ (misalnya `|x - 2| <= 0`) serta interval berlubang (misalnya `|x - 2| > 0`).
-4. **Tiga Bentuk Visualisasi & Notasi Hasil (`format_hp`, `buat_visualisasi`)**
-   - **Himpunan Penyelesaian (HP):** notasi interval eksak (`(5, ∞)`, `[-8, 2]`, `(-∞, -2) ∪ (4, ∞)`, `∅`, `(-∞, ∞)  (ℝ)`).
-   - **Grafik Fungsi (Matplotlib):** menggambar kurva $y = ax + b$ atau $y = |ax + b|$ bersama garis $y = c$, dengan bagian sumbu-$x$ yang memenuhi pertidaksamaan ditandai secara jelas (otomatis tampil setiap soal diselesaikan).
+5. **Tiga Bentuk Visualisasi & Notasi Hasil (`format_teks.py`, `visualisasi.py`)**
+   - **Himpunan Penyelesaian (HP):** notasi interval eksak (`ubah_himpunan_ke_teks`), seperti `(5, ∞)`, `[-8, 2]`, `(-∞, -2) ∪ (4, ∞)`, `∅`, dan `(-∞, ∞)  (ℝ)`.
+   - **Grafik Fungsi (Matplotlib — `buat_grafik_dan_garis_bilangan`):** menggambar kurva $y = ax + b$ atau $y = |ax + b|$ bersama garis $y = c$, dengan bagian sumbu-$x$ yang memenuhi pertidaksamaan ditandai secara jelas.
    - **Garis Bilangan (Matplotlib):** memakai **bulatan penuh** untuk $\le$ dan $\ge$, **bulatan kosong** (isian putih `facecolor='white'` dengan `edgecolor` berwarna) untuk $<$ dan $>$, serta daerah penyelesaian **diarsir** (`///`).
 
 ---
@@ -136,7 +163,7 @@ Setelah prompt `intervly>` muncul:
 
 ### B. Verifikasi Kasus Uji Wajib Spesifikasi (`specification.md`)
 
-Selain 5 soal utama di atas, aplikasi juga diuji langsung pada prompt `intervly>` untuk seluruh kasus uji wajib dan kasus khusus dari `specification.md`:
+Selain 5 soal utama di atas, aplikasi (baik versi web Streamlit `app.py` maupun CLI `main.py`) juga diuji untuk seluruh kasus uji wajib dan kasus khusus dari `specification.md`:
 
 | No | Input Soal | Hasil Manual (HP) | Hasil Aplikasi (HP) | Keterangan | Status |
 | :---: | :--- | :--- | :--- | :--- | :---: |
@@ -155,7 +182,7 @@ Dalam penyusunan aplikasi dan dokumentasi ini, kelompok kami menggunakan perangk
 
 - **Nama Perangkat AI:** Antigravity (model **Gemini 4 Hydrogen**)
 - **Tujuan Penggunaan:**
-  1. Membantu merancang dan menyederhanakan kode Python satu file (`main.py`), termasuk parser input linear/harga mutlak serta logika operasi interval eksak (`Fraction`).
+  1. Membantu merancang dan merapikan struktur modul aplikasi Python (`model.py`, `pembaca_soal.py`, `penyelesaian.py`, `interval.py`, `format_teks.py`, `visualisasi.py`), antarmuka CLI (`main.py`), dan antarmuka web Streamlit (`app.py`).
   2. Membantu membangun visualisasi grafik fungsi dan garis bilangan menggunakan pustaka `matplotlib` (bulatan penuh, bulatan kosong `facecolor='white'`, dan arsiran daerah penyelesaian).
   3. Membantu menyusun serta memperbarui dokumen manual aplikasi (`MANUAL.md`) beserta verifikasi silang perhitungan manual dengan keluaran aplikasi.
 
